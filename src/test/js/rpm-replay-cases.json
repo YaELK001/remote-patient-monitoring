@@ -1,0 +1,84 @@
+{
+  "format": "rpm-replay-cases-v1",
+  "purpose": "Deterministic inputs for the browser merge and recovery tests. These are synthetic expectations, not measured results or a wire format.",
+  "defaults": {
+    "periodMs": 1000,
+    "startedAt": "2026-01-15T12:00:00.000Z",
+    "generatedOffsetMs": 4,
+    "limit": 100,
+    "readingFields": { "type": "reading", "heartRateBpm": 77, "spo2Pct": 98, "temperatureC": 36.7 }
+  },
+  "conventions": [
+    "Each case is independent. Expand appliedThrough by passing every reading from 1 to that number through the normal merge, including its view state. Start with an empty pending map.",
+    "Use the case runId. For sequence s and N patients, tick = 1 + floor((s - 1) / N), patientNo = 1 + ((s - 1) mod N). generatedAt is startedAt plus (tick - 1) periods plus generatedOffsetMs. Test values are constant to isolate delivery.",
+    "ready and status are control messages. live, page and duplicateItems use inclusive sequence ranges in items. Deliver each range in order. A page also supplies after, through, nextAfter and hasMore. An empty items array is deliberate.",
+    "duplicateItems repeats previously returned readings directly at the shared merge boundary. conflict changes one field of a known reading. Neither represents permission to accept a malformed page.",
+    "Hold responses until the indicated step. Check only listed expectations after draining synchronous work. cursor is the highest contiguous applied sequence. pending counts unique buffered future readings. request is [after, through] for the outstanding or next page.",
+    "selectedLastSeq is for the selected patient. occurrences counts the given sequence in that patient's retained history. gapTicks is the inclusive selected-patient gap at the stated snapshot. uncommittedPlan is planned minus committed. unapplied is committed minus cursor at a confirmed bound.",
+    "outcome is a semantic test assertion. Map it to the UI's wording. No extra production messages or endpoints are required."
+  ],
+  "cases": [
+    {
+      "id": "tiny-overlap",
+      "runId": "ecebff43-8bdf-46ea-af26-233b1fd90d01",
+      "patientCount": 2, "plannedTicks": 3, "selectedPatient": 2, "appliedThrough": 2,
+      "steps": [
+        { "input": "ready", "state": "RUNNING", "lastSeq": 4, "expect": { "cursor": 2, "request": [2, 4], "selectedLastSeq": 2 } },
+        { "input": "live", "items": [5, 6], "expect": { "cursor": 2, "pending": 2, "request": [2, 4] } },
+        { "input": "status", "state": "COMPLETED", "lastSeq": 6, "expect": { "cursor": 2, "outcome": "catching-up", "request": [2, 4] } },
+        { "input": "page", "after": 2, "through": 4, "items": [3, 4], "nextAfter": 4, "hasMore": false, "expect": { "cursor": 6, "pending": 0, "selectedSeqs": [2, 4, 6], "outcome": "finished" } }
+      ]
+    },
+    {
+      "id": "patient-03-gap-and-overlap",
+      "runId": "8ea1acba-c630-4a22-a5a2-fdc9892c0a23",
+      "patientCount": 10, "plannedTicks": 300, "selectedPatient": 3, "appliedThrough": 1200,
+      "steps": [
+        { "input": "ready", "state": "RUNNING", "lastSeq": 1350, "expect": { "cursor": 1200, "request": [1200, 1350], "selectedLastSeq": 1193, "gapTicks": [121, 135], "unapplied": 150, "outcome": "catching-up" } },
+        { "input": "live", "items": [1351, 1351], "expect": { "cursor": 1200, "pending": 1, "request": [1200, 1350], "selectedLastSeq": 1193 } },
+        { "input": "page", "after": 1200, "through": 1350, "items": [1201, 1300], "nextAfter": 1300, "hasMore": true, "expect": { "cursor": 1300, "pending": 1, "request": [1300, 1350], "selectedLastSeq": 1293, "occurrences": { "1203": 1 } } },
+        { "input": "duplicateItems", "items": [1201, 1300], "expect": { "cursor": 1300, "pending": 1, "request": [1300, 1350], "occurrences": { "1203": 1 } } },
+        { "input": "page", "after": 1300, "through": 1350, "items": [1301, 1350], "nextAfter": 1350, "hasMore": false, "expect": { "cursor": 1351, "pending": 0, "selectedLastSeq": 1343, "occurrences": { "1203": 1 } } },
+        { "input": "live", "items": [1352, 1360], "expect": { "cursor": 1360, "pending": 0, "selectedLastSeq": 1353, "occurrences": { "1203": 1 } } }
+      ]
+    },
+    {
+      "id": "final-push-missing",
+      "runId": "ecebff43-8bdf-46ea-af26-233b1fd90d03",
+      "patientCount": 2, "plannedTicks": 3, "selectedPatient": 2, "appliedThrough": 4,
+      "steps": [
+        { "input": "ready", "state": "RUNNING", "lastSeq": 4, "expect": { "cursor": 4 } },
+        { "input": "live", "items": [5, 5], "expect": { "cursor": 5, "selectedLastSeq": 4 } },
+        { "input": "status", "state": "COMPLETED", "lastSeq": 6, "expect": { "cursor": 5, "request": [5, 6], "outcome": "catching-up" } },
+        { "input": "page", "after": 5, "through": 6, "items": [6, 6], "nextAfter": 6, "hasMore": false, "expect": { "cursor": 6, "unapplied": 0, "selectedSeqs": [2, 4, 6], "outcome": "finished" } }
+      ]
+    },
+    {
+      "id": "interrupted-with-durable-history",
+      "runId": "ecebff43-8bdf-46ea-af26-233b1fd90d04",
+      "patientCount": 2, "plannedTicks": 3, "selectedPatient": 2, "appliedThrough": 2,
+      "steps": [
+        { "input": "ready", "state": "INTERRUPTED", "lastSeq": 4, "expect": { "cursor": 2, "request": [2, 4], "outcome": "catching-up" } },
+        { "input": "page", "after": 2, "through": 4, "items": [3, 4], "nextAfter": 4, "hasMore": false, "expect": { "cursor": 4, "selectedSeqs": [2, 4], "uncommittedPlan": 2, "unapplied": 0, "outcome": "interrupted" } }
+      ]
+    },
+    {
+      "id": "conflicting-copy",
+      "runId": "ecebff43-8bdf-46ea-af26-233b1fd90d05",
+      "patientCount": 2, "plannedTicks": 3, "selectedPatient": 2, "appliedThrough": 2,
+      "steps": [
+        { "input": "ready", "state": "RUNNING", "lastSeq": 2, "expect": { "cursor": 2 } },
+        { "input": "conflict", "seq": 2, "override": { "heartRateBpm": 78 }, "expect": { "cursor": 2, "selectedLastSeq": 2, "selectedHeartRateBpm": 77, "occurrences": { "2": 1 }, "outcome": "integrity-error" } }
+      ]
+    },
+    {
+      "id": "empty-page-before-bound",
+      "runId": "ecebff43-8bdf-46ea-af26-233b1fd90d06",
+      "patientCount": 2, "plannedTicks": 3, "selectedPatient": 1, "appliedThrough": 2,
+      "steps": [
+        { "input": "ready", "state": "COMPLETED", "lastSeq": 6, "expect": { "cursor": 2, "request": [2, 6] } },
+        { "input": "page", "after": 2, "through": 6, "items": [], "nextAfter": 2, "hasMore": true, "expect": { "cursor": 2, "selectedLastSeq": 1, "unapplied": 4, "outcome": "consistency-error" } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "rpm-observers",
+  "private": true,
+  "scripts": {"test": "node smoke.cjs", "study": "node study.cjs"},
+  "dependencies": {"playwright": "1.62.1"}
+}

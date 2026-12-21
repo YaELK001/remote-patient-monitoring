@@ -1,0 +1,79 @@
+header,nav,.account,.vitals,.card,.chart>div,.statusline {display:flex;align-items:center;gap:18px}
+header,nav,.statusline {flex-wrap:wrap}
+header {padding-bottom:20px;border-bottom:1px solid #e3dbf6}
+#count {padding-left:20px;border-left:2px solid #d9cef4;font-weight:500}
+.account {margin-left:auto}
+#role {font-weight:600;color:#755090}
+nav {margin:20px 0;font-size:.95rem;gap:12px}
+nav label {display:flex;align-items:center}
+#planInfo {color:#6b517f}
+#share {margin-left:auto}
+#notice {padding:16px 0}
+#setup,#waiting {margin:5% auto;max-width:820px}
+#setup p,#waiting p {margin:8px 0 24px}
+#plan {grid-template-columns:repeat(3,1fr) auto;align-items:end}
+.vitals {display:grid;grid-template-columns:.8fr repeat(3,1fr);gap:clamp(12px,1.5vw,24px)}
+.identity p {color:#60377a;font-size:clamp(1rem,1.45vw,1.3rem)}
+.card {padding:clamp(12px,1.45vw,26px);background:linear-gradient(160deg,#f6f3ff,#e6defb);border-radius:22px;gap:clamp(10px,1.2vw,20px);font-size:clamp(.9rem,1.32vw,1.32rem);font-weight:550;box-shadow:0 8px 20px #5a30820a}
+.card svg {width:24%;max-width:70px;color:#6931b0;background:#8658db14;padding:3%;stroke:currentColor;fill:none;stroke-width:2.4;border-radius:22%}
+.card>div {padding-left:6%;border-left:1px solid #bca3ee}
+.card:nth-child(3){background:linear-gradient(160deg,#fff1fb,#ffd8f2)}
+.card:nth-child(3) svg{color:#d81976;background:#fb3d9512}
+.card:nth-child(3)>div{border-color:#f8a5da}
+.value {font-weight:600;font-size:1.28em;white-space:nowrap;line-height:1.15;margin-top:6px}
+.value strong {font-size:1.88em;letter-spacing:-.04em}
+.chart {padding:20px 2% 10px;margin:26px 0;background:radial-gradient(ellipse at 45% 0%,#8d79c7,#6954a7);border-radius:22px;color:white;box-shadow:0 9px 24px #431a8224}
+.chart>div {justify-content:space-between}
+.chart small {font-size:.72em;font-weight:400;margin-left:10px}
+#trend {display:block;width:100%;height:clamp(180px,16vw,270px);overflow:visible}
+.statusline {font-size:clamp(1rem,1.3vw,1.25rem)}
+#status {display:flex;gap:10px;align-items:center;font-size:1.28em;color:#bd165f}
+#status:before {content:"";width:.55em;height:.55em;border-radius:50%;background:currentColor}
+#status[data-state=live]{color:#097059}
+#status[data-state=catching-up]:before{content:"↻";background:transparent;width:auto;height:auto;font-size:1.4em}
+#applied {margin-left:auto;font-variant-numeric:tabular-nums}
+progress {margin:14px 0 18px;display:block;width:100%;height:10px;accent-color:#fa4097;border:none;border-radius:10px;overflow:hidden;background:#e4dcf8}
+progress::-webkit-progress-bar {background:#e4dcf8}
+progress::-webkit-progress-value {background:linear-gradient(90deg,#ff3792,#ff65ac);border-radius:10px}
+summary {color:#684283}
+.scroll {overflow:auto;max-height:340px}
+table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.9rem}
+td,th {padding:10px;text-align:left;border-bottom:1px solid #ebe4fc}
+th {position:sticky;top:0;background:#f6f2ff}
+@media(max-width:1020px){
+.vitals{grid-template-columns:repeat(3,1fr)}
+.identity{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+#count{border:0;padding:0}
+#plan{grid-template-columns:1fr 1fr}
+#planInfo{display:none}
+}
+@media(max-width:760px){
+header,.statusline{gap:10px}
+.account{font-size:.85rem;gap:10px}
+.brand {width:100%}
+button,select{padding:8px 10px}
+.card{gap:8px;padding:12px;border-radius:16px}
+.card svg{display:none}
+.card>div{border:0;padding:0}
+.value strong{font-size:1.5em}
+#applied{margin:0}
+.chart{margin:18px 0;padding:16px 12px 8px}
+.chart h2{font-size:1.05rem}
+.chart>div span{font-size:.78rem}
+}
+@media(max-width:560px){
+.panel{border-radius:20px;padding:14px}
+#plan,.vitals{grid-template-columns:1fr}
+.card{padding:9px 12px}
+.card svg{display:block;width:38px;padding:5px}
+.card>div{display:flex;align-items:center;justify-content:space-between;flex:1}
+.value{margin:0;font-size:1rem}
+#count,nav{font-size:.83rem}
+nav {margin:14px 0;gap:8px}
+.identity{gap:4px}
+.identity p{width:100%;font-size:.92rem}
+.chart>div{gap:4px}
+.chart small{margin-left:3px}
+.statusline{flex-direction:column;align-items:start;gap:5px}
+#trend{height:165px}
+}

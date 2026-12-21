@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: rpm
+      POSTGRES_USER: rpm
+      POSTGRES_PASSWORD: ${RPM_DB_PASSWORD:?Set RPM_DB_PASSWORD in your shell}
+    ports:
+      - "127.0.0.1:${RPM_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "rpm", "-d", "rpm"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres-data:

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RPM · Remote Patient Monitoring</title>
+<link rel="stylesheet" href="/login.css">
+<link rel="stylesheet" href="/dashboard.css">
+<script type="module" src="/dashboard.mjs"></script>
+</head>
+<body>
+<main class="panel">
+<header><div class="brand"><svg viewBox="0 0 70 48" aria-hidden="true"><path d="M3 25H19L27 5 39 44 48 18 53 25H67"/></svg><strong>RPM</strong><span>Remote Patient Monitoring</span></div>
+<span id="count">Simulated data</span>
+<div class="account"><span id="role"></span><button id="logout">Sign out</button></div>
+</header>
+<p id="notice" role="alert" hidden></p>
+<section id="setup" hidden>
+<h1>Prepare a simulation</h1>
+<p>Open the run in a second browser to compare delivery during an interruption.</p>
+<form id="plan">
+<label>Patients<input type="number" name="patientCount" min="1" max="100" value="10" required></label>
+<label>Duration (seconds)<input type="number" name="plannedTicks" min="1" max="300" value="300" required></label>
+<label>Seed<input type="number" name="seed" min="0" max="2147483647" value="42" required></label>
+<button class="primary">Prepare run</button>
+</form>
+</section>
+<section id="waiting" hidden><h1>Waiting for a run</h1><p>Open the operator’s run link or check for an active simulation.</p><button id="refresh">Check for run</button></section>
+<section id="monitor" hidden>
+<nav aria-label="Run controls">
+<label>Patient <select id="patient"></select></label>
+<span id="planInfo"></span>
+<button id="share">Copy run link</button>
+<button id="cancel" hidden>Cancel run</button>
+<button id="start" class="primary" hidden>Start run</button>
+<button id="again" class="primary" hidden>New run</button>
+</nav>
+<div class="vitals">
+<div class="identity"><h1 id="patientName"></h1><p id="sample"></p></div>
+<div class="card"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 41 6 23C-4 9 15 0 24 14 33 0 52 9 42 23Z"/><path d="M14 23H20L23 18 26 28 29 23H34"/></svg><div>Heart rate<div class="value"><strong id="heart">—</strong> bpm</div></div></div>
+<div class="card"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 2C19 10 8 22 8 30a16 16 0 0 0 32 0C40 22 29 10 24 2Z"/><text x="14" y="34" stroke="none" fill="currentColor" font-size="15" font-weight="700">O₂</text></svg><div>Oxygen saturation<div class="value"><strong id="spo2">—</strong> %</div></div></div>
+<div class="card"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 26V9a5 5 0 0 1 10 0V26a10 10 0 1 1-10 0ZM30 12h5m-5 5h4m-4 5h5"/><circle cx="24" cy="35" r="4" fill="currentColor"/></svg><div>Temperature<div class="value"><strong id="temp">—</strong> °C</div></div></div>
+</div>
+<section class="chart">
+<div><h2>Heart rate <small>bpm</small></h2><span>Elapsed time · min / sec</span></div>
+<svg id="trend" role="img" aria-label="Heart rate over time. Exact values are in the readings table."></svg>
+</section>
+<div class="statusline"><strong id="status" role="status"></strong><span id="details"></span><span id="applied"></span><button id="retry" hidden>Retry</button></div>
+<progress id="progress" aria-label="Applied share of stored readings" value="0" max="1"></progress>
+<details id="history"><summary>Recent readings</summary>
+<div class="scroll"><table><thead><tr><th>Tick</th><th>Sequence</th><th>Scheduled (UTC)</th><th>Heart rate (bpm)</th><th>Oxygen (%)</th><th>Temp (°C)</th></tr></thead><tbody></tbody></table></div></details>
+</section>
+</main>
+</body>
+</html>
