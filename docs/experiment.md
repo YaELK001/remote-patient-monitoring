@@ -1,14 +1,14 @@
-[RPM](../README.md) / 06
-
 # How reliably do readings reach a browser?
 
-**Study protocol** · [Runner](../experiments/README.md) · [Evidence](../reports/verification.md). The primary outcome is the share of scheduled readings that a browser receives over WebSocket within one second. A second outcome measures how much of the stored history the browser can recover.
+My research question was *Wie zuverlässig lassen sich Vitaldaten in Echtzeit übertragen?* I needed a definition of “real time” that I could actually test. I chose one second because that's when the next sample is due. It's a project target, not a medical threshold.
 
-The measured path starts at a scheduled tick and ends at the instrumented browser. It includes scheduler delay, generation, SQL commit, delivery and client processing up to validation. It excludes physical sensors, internet routing, human response and the time until a screen repaint.
+A reading can arrive late and still end up in the right place on the chart. So I counted how many readings arrived live within one second and how many the browser eventually recovered. The [results](../reports/study.md) show both.
+
+I started the clock when a tick was due and stopped it when the browser received the message. That includes scheduler delay, generation and the database transaction. It leaves out chart rendering and anything a real sensor or internet connection would add.
 
 ## Workload
 
-Each patient produces one reading containing three values per second for 300 seconds. Tick 1 is due at the start and tick 300 at second 299. Use seed 42, a fixed generator revision and a new run ID per trial. Every observer subscribes to the whole run before it starts.
+Each patient produces one reading containing three values per second for 300 seconds. Tick 1 is due at the start and tick 300 at second 299. Each trial gets a new run ID. Every observer subscribes to the whole run before it starts.
 
 | Case | Patients | Browsers | Planned per browser | Intervention |
 | --- | ---: | ---: | ---: | --- |
@@ -18,18 +18,17 @@ Each patient produces one reading containing three values per second for 300 sec
 | D · More viewers | 10 | 10 | 3,000 | Hold generation constant and increase fan-out. |
 | E · Missing final push | 10 | 1 | 3,000 | Suppress only the last live reading after commit. Keep status updates and HTTP available. |
 
-Use independent browser sessions. The operator can start via HTTP without adding a measured socket. In B, block the affected browser's HTTP and WebSocket traffic and close its existing connection. Let normal retries fail during the outage. Restore connectivity without forcing a reconnect. Record actual fault times and missed IDs. E filters the final message in Playwright and must have no publicly reachable fault switch.
+## How I ran the tests
 
-## Measurement procedure
+I used [Playwright](../experiments/README.md) to sign each viewer into a separate browser session. The operator started the run over HTTP, so there was no extra operator socket in the measurements.
 
-1. Record the Git revision, generator version, seed, application settings, JDK, database and browser versions, OS, CPU, memory, container limits and network topology. Run the server and browsers on the same host.
-2. Warm up with a separate 30-tick run. Prepare a fresh plan for each measured trial. Rotate case order across **three repetitions per case**. Retain failures and report each observer separately.
-3. Before starting, construct expected patient and tick pairs from the plan independently of the recorder. Wait for every **ready** message. If setup fails, record a setup failure and diagnose it before starting a replacement trial.
-4. Record every validated observation before deduplication, including run, observer, patient, tick, sequence, channel, receipt time and payload comparison data. Separately record when each ID is applied to the view model. Exclude ready and status messages from reading counts.
-5. Stop counting observations at **T + 330 seconds**, including 30 seconds for late replay. Keep the cutoff fixed even if the simulator stops early. Record the committed prefix at the cutoff through an independent read-only SQL snapshot. Report commits after the cutoff separately.
-6. Join the plan, stored rows, raw receptions and applied IDs. Verify the values, sequence formula and run membership. A successful server send alone provides no evidence of receipt.
+After a 30-tick warmup I ran each case three times, rotating the order. I kept seed 42 and the same generator version throughout. Every viewer had to be ready before the first tick.
 
-**Clock discipline** · Use the common host wall clock for the scheduled instant and browser reception time. Check wall-clock elapsed time against monotonic elapsed time in each process. Flag negative delays or clock jumps and exclude affected timing claims while retaining the trial's count data. Record monotonic recovery duration within the affected observer. A cross-machine study needs independently measured clock uncertainty.
+In B, I closed one viewer's socket and took that browser offline. Its normal retries continued. In E, Playwright dropped just the final live reading. I left the status messages alone so I could see whether the browser would notice the gap by itself.
+
+I logged arrivals before removing duplicates and logged each reading again when the dashboard applied it. At 330 seconds I stopped counting, giving replay another 30 seconds. I checked for completion before that deadline and compared the count with a read-only SQL snapshot afterwards. If the count is still changing, the runner marks the cutoff unverified.
+
+All processes shared a host clock. I compared browser elapsed time against a monotonic timer and excluded timing claims for clock errors. The [test notes](../reports/verification.md) describe the machine and the limitations.
 
 ## Metrics
 
@@ -60,14 +59,10 @@ These are engineering targets for the first local experiment, with no clinical m
 
 - **A** · All 3,000 readings committed and applied, at least 99% on time, p95 live latency at most 500 ms and no duplicate applications.
 - **B** · The control meets A. The interrupted browser catches up within five seconds of connectivity returning, with full eventual coverage. Report its on-time share even if recovery succeeds.
-- **C and D** · Exploratory. Compare individual observers with A. Report the slowest observer, messages and network bytes per second, heap, peak queue depth and database timing. Identify the first limit encountered.
+- **C and D** · Exploratory. Compare individual observers with A. I tracked the slowest viewer, message counts, estimated JSON bytes, sampled heap and queue depth, and transaction times.
 - **E** · Sequence 3,000 appears only through replay and is applied exactly once. The view reaches the final committed position before the cutoff.
 - **All cases** · Any incorrect value, cross-run event, unauthorized delivery or repeated application fails the integrity check. An interrupted or cancelled trial cannot pass by shrinking its plan.
 
-## Publishing the evidence
+## What I would change in a larger study
 
-For each observer, publish case, trial, environment reference, planned, committed, live, on-time, replay-only, received, applied, duplicate and mismatch counts, latency percentiles, recovery duration and outcome. Keep raw diagnostic traces local. Summarize the median and range across repetitions and include a timeline for at least one failure or induced outage.
-
-Three repetitions can reveal regressions and suggest bottlenecks. They cannot establish production availability. Shared CPU, database caching, browser timer throttling and the load generator itself can influence the results. Do not extrapolate to remote hardware or real patient monitoring.
-
-Next · [Build plan](roadmap.md)
+Three runs per case were enough to see the outage cross a tick boundary. They tell me very little about rare failures. I'd repeat the experiment on separate machines with measured clock differences and a real network between them. The current [results](../reports/study.md) include all observers, including the slowest one.

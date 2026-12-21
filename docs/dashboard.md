@@ -1,30 +1,20 @@
-[RPM](../README.md) / 01
+# What the viewer sees
 
-# Reading the dashboard
+The most important detail on this screen is the time next to the patient. A heart rate of 71 bpm can look current even when the connection has been down for 15 seconds. Once the feed stops, the dashboard labels it as the last known value and keeps the original sample time.
 
-A learner should be able to break one connection, watch a second browser keep receiving readings, then explain exactly what the first browser missed.
+![Patient 03 with a 15-second gap in the chart](assets/rpm-dashboard.png)
 
-![Patient 03 during real browser recovery](assets/rpm-dashboard.png)
-
-*Browser capture based on the [supplied concept](assets/rpm-dashboard-concept.png). See the [mobile capture](assets/rpm-mobile.png). The shaded interval represents missing observations. The line ends at the last known sample.*
-
-## Visual design
-
-- **Header.** Use the pink pulse mark with **RPM** and **Remote Patient Monitoring**. Show the simulated patient count in the same header.
-- **Patient and vitals.** Place the selected patient and last-known timestamp beside three rounded cards for heart rate, oxygen saturation and temperature. Use lavender for heart rate and temperature, and soft pink for oxygen saturation. Pair each icon with a text label and a visible unit.
-- **Trend.** Use a wide purple chart panel with a pink line, readable axes and a hatched outage interval. Label the duration inside the gap when space permits.
-- **Recovery.** Place the written connection status, number of readings awaiting replay and applied count below the chart. The pink progress bar tracks the share applied across the run during catch-up.
-- **Small screens.** Let the header wrap and the vital cards reflow above the chart. Keep the sample time, connection status and replay counts readable as the layout narrows.
+I kept the three cards and the purple chart from the [original design reference](assets/rpm-dashboard-concept.png). The shaded strip marks the part of the run the browser hasn't filled in yet. Drawing a line through it would suggest we knew what happened. On a [phone](assets/rpm-mobile.png), the cards stack above the chart.
 
 ## The demo
 
-1. **Prepare a run.** Sign in as an operator, select the ten-patient preset and open the same run in a second browser as a viewer. Both screens identify all data as simulated.
-2. **Start together.** Wait for both screens to say **Ready**. Start the five-minute run. Select Patient 03. The browser receives a single reading per patient each second with heart rate in beats per minute, oxygen saturation in percent and temperature in degrees Celsius.
-3. **Interrupt one browser.** After tick 120, disconnect the viewer for 15 ticks. Leave the operator connected. The viewer keeps the last values and their sample time visible. It stops drawing the trend.
-4. **Reconnect.** In the illustrated case, the server has stored 1,350 readings. The viewer has applied 1,200. The shaded interval covers 15 missing points for Patient 03. The footer counts 150 missing readings across all ten patients.
-5. **Observe recovery.** Replayed points fill their original positions. Newer live messages wait behind gaps. Use the [study runner](../experiments/README.md) to distinguish on-time delivery from recovery. The dashboard shows application progress.
+1. [Start RPM](../README.md#run-the-dashboard) and prepare ten patients for 300 seconds. Copy the run link into a private window and sign in as the viewer.
+2. Select Patient 03 in both windows. Wait for **Ready**, then start the run as the operator.
+3. Watch the viewer around the two-minute mark. In the [controlled test](../experiments/README.md), I disconnect just that browser after tick 120. The operator keeps seeing new readings.
+4. When the viewer reconnects, it has applied 1,200 readings and the database has 1,350. The chart is missing 15 points for the selected patient. The progress bar counts the backlog for everyone.
+5. Open **Recent readings** to check the individual samples. Patient 03's first missing reading is sequence 1,203. It should appear once after recovery.
 
-Use the [controlled experiment](experiment.md) for precise timings. Manually toggling a connection can miss a different number of ticks.
+If you try this by hand, the gap may be a little longer. The [study](../reports/study.md#outage-timeline) shows how the timing varied.
 
 ## Who can do what
 
@@ -52,11 +42,8 @@ The browser's connection state is independent of the simulator's lifecycle. A ru
 
 Disconnected and catching up take priority over stale. If authentication expires, clear the view and request sign-in. If recovery fails, retain an explicit incomplete state. A heartbeat or an old replayed sample must never make stale data look fresh.
 
-## Presentation rules
+## Checking a value
 
-- Keep the simulation label and connection text visible on narrow screens. Support keyboard navigation and a tabular alternative to the trend.
-- Retain up to 120 recent samples per patient in the view. Display elapsed time from the scheduled tick, with the original UTC timestamp available for inspection.
-- Use text and shape alongside color. Announce state changes to assistive technology without reading every incoming value aloud. Never connect points across a gap or substitute zero for a missing reading.
-- Show transport problems only. This project makes no medical judgments and defines no clinical thresholds.
+The chart keeps up to 120 recent samples for each patient. I use elapsed time on the axis because it's easier to compare two runs that started at different times. The table gives the scheduled UTC time and exact values. A missing sample stays blank. Zero would mean something different.
 
-Next · [System architecture](architecture.md)
+The status text describes the connection and data freshness. RPM doesn't interpret symptoms or issue clinical alerts.

@@ -1,8 +1,8 @@
-[RPM](../README.md) / 02
+# How a reading gets to the screen
 
-# System architecture
+I wanted to be able to follow a single reading from a Java method to a point on the chart. Keeping the simulator, HTTP endpoints and WebSocket in one Spring Boot application made that manageable. PostgreSQL gives me a second place to check what happened if a point is missing.
 
-**Decision** · Start with a modular monolith. One Java process owns the simulator, the HTTP API, WebSocket connections and static browser files. One PostgreSQL database holds the durable record. A developer can follow a single reading from a scheduled tick to the browser with a debugger and a SQL client.
+The order matters. If I send a reading before the database accepts it, a viewer might see a value that disappears as soon as they reload.
 
 ## Components and trust boundaries
 
@@ -32,9 +32,9 @@ The browser is an untrusted client. It talks to the server through one origin an
 
 ## Technology choices
 
-| Area | Proposed choice | Reason and cost |
+| Area | What I used | Reason and cost |
 | --- | --- | --- |
-| Build | Java 21, Spring Boot 4.2, Maven Wrapper | Records suit immutable readings. One build produces a runnable JAR. Pin exact patches and the wrapper at scaffolding. [Spring Boot requirements](https://docs.spring.io/spring-boot/system-requirements.html) |
+| Build | Java 21, Spring Boot 4.2, Maven Wrapper | Records suit immutable readings. One build produces a runnable JAR. [Spring Boot requirements](https://docs.spring.io/spring-boot/system-requirements.html) |
 | Web | Spring MVC, Spring Security, native Spring WebSocket with JSON | One authenticated application and one feed per run. A small protocol means writing our own recovery logic. [Spring WebSocket API](https://docs.spring.io/spring-framework/reference/web/websocket/server.html) |
 | Storage | PostgreSQL 18, Spring JDBC, Flyway | Explicit SQL makes batch inserts, locking and query plans visible. Versioned migrations keep the schema reproducible. [PostgreSQL support policy](https://www.postgresql.org/support/versioning/) |
 | Browser | HTML, CSS, JavaScript modules, browser WebSocket and SVG | Serve files from the JAR. Keep the merge logic independent of chart rendering so it can be tested separately. |
@@ -69,7 +69,7 @@ sequenceDiagram
 
 The recorder waits for commit before enqueuing. It never waits for a network send while holding a database lock. A crash between commit and enqueue leaves a durable row without a live message. The [recovery protocol](protocol.md#recovery-sequence) reads that row on the next reconciliation.
 
-## Design decisions
+## Why I send the whole run
 
 | Decision | Why start here | When to revisit |
 | --- | --- | --- |
@@ -79,9 +79,11 @@ The recorder waits for commit before enqueuing. It never waits for a network sen
 | Database replay | The same rows serve history, recovery and verification. No broker to operate. | Add a transactional outbox and a shared fan-out mechanism if multiple application instances need the same committed events. |
 | One active run, one writer | Removes cross-node scheduling races and keeps an experiment easy to explain. | Partition by run when concurrent simulations become a measured requirement. Assign one owner per run before adding replicas. |
 
-## Performance and growth
+## What changes when more people watch?
 
-With one JSON message per patient per tick, storing readings costs **patients × ticks per second** rows per second. Sending them costs that rate multiplied by connected viewers. These are workload estimates, with control messages and replay excluded.
+Adding patients and adding viewers both increase traffic, but only one of them adds database rows. For example, 100 patients and one viewer produce the same number of outgoing readings as ten patients and ten viewers. The first setup writes ten times as many rows. That's why I tested both in [cases C and D](../reports/study.md#sampled-load).
+
+These are the expected rates at one tick per second, excluding status messages and replay.
 
 | Patients | Viewers | New rows/s | Outbound messages/s | Rows in five minutes |
 | ---: | ---: | ---: | ---: | ---: |
@@ -92,7 +94,7 @@ With one JSON message per patient per tick, storing readings costs **patients ×
 
 The [sample reading](protocol.md#live-messages) takes 193 bytes when encoded as compact UTF-8 JSON. At 1,000 messages per second, messages of that size would carry about 193 kB/s of application data. Actual values, protocol overhead and encryption affect network usage. Measure bytes on the wire during the load trials.
 
-Start with one JDBC batch per second. Serialize a committed reading once, then enqueue it for each viewer. Use one serialized sender per connection as required by the [Spring WebSocket API](https://docs.spring.io/spring-framework/reference/web/websocket/server.html). Cap queued messages and disconnect a slow viewer without delaying other viewers. Coalesce chart refreshes while still merging each sample.
+I serialize each reading once and put it in a separate queue for each viewer. A slow connection can fill its own queue without making other viewers wait. The [Spring WebSocket API](https://docs.spring.io/spring-framework/reference/web/websocket/server.html) also needs writes to each session to happen one at a time. On the browser side, several readings can share a single chart redraw.
 
 | Symptom | Inspect first | Next controlled change |
 | --- | --- | --- |
@@ -104,5 +106,3 @@ Start with one JDBC batch per second. Serialize a committed reading once, then e
 One JVM holds a PostgreSQL session advisory lock. It checks ownership before each mutation and tick. If it loses the lock, recording stops. Restart the application to recover ownership and mark any abandoned RUNNING plan interrupted. This guard does not support distributed failover.
 
 The first version has two single points of failure, the JVM and the database. Restarting the app can interrupt generation. Replay can restore committed data but cannot reconstruct a reading that never committed. No availability guarantee is claimed.
-
-Next · [Data model](data-model.md)

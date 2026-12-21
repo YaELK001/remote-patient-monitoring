@@ -1,8 +1,8 @@
-[RPM](../README.md) / 03
+# How I store a simulation
 
-# PostgreSQL data model
+Patient 03 only means something inside a particular run. If I start the same experiment tomorrow, I'll have another Patient 03. That's why the patient key includes the run ID.
 
-One database, three application tables. A run owns its patient roster and an ordered series of readings. The same row supports the chart, replay and the final reliability check. The model deliberately has no names, dates of birth, addresses or external identifiers.
+I keep the settings for the experiment in `simulation_run`, the numbered patients in `simulated_patient` and the measurements in `reading`. There are no names or real patient identifiers. The chart, replay endpoint and study all use the same stored readings.
 
 ## Relationships
 
@@ -83,13 +83,15 @@ For **N** patients, assign `seq = (tick − 1) × N + patient_no`. The scheduled
 
 The experiment checks patient and tick against an independently generated plan. The browser uses sequence for ordering. A PostgreSQL sequence can leave holes after a rollback, which would look like lost messages to this browser. The deterministic calculation avoids that ambiguity. [PostgreSQL sequence behavior](https://www.postgresql.org/docs/18/functions-sequence.html)
 
-## Write and recovery rules
+## What happens if a write fails?
 
-1. Generate a complete tick. Acquire a [row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) on the run. Confirm that every patient number appears exactly once.
-2. Resolve a retry or uncertain commit **before** checking state. If the batch already exists, compare its keys and deterministic values, keep its original generation time and return without republishing. This also covers a retry of the final tick. A conflict stops the writer and records an integrity failure.
-3. For a new batch, require RUNNING and `last_seq = (tick − 1) × N`. Insert the batch, advance `last_seq` to `tick × N` and mark the final tick COMPLETED in that same transaction. Publish only after a confirmed commit.
-4. On rollback or a skipped tick, publish nothing and stop the writer. Mark a still-running trial INTERRUPTED in a separate transaction. Retry that transition when storage returns. On startup the single writer marks any abandoned RUNNING row INTERRUPTED. A new trial gets a new ID.
-5. Cancellation takes the same row lock. Once cancellation commits, no further batch may commit. Preserve all terminal states and keep earlier readings available for inspection.
+I used a transaction for a whole tick. In a ten-patient run, a failure on Patient 10 would otherwise leave nine rows behind. That would make the next tick difficult to distinguish from a network problem.
+
+[RunRecorder](../src/main/java/dev/rpm/readings/RunRecorder.java) takes a [row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) on the run and checks the roster. For a new tick, the run must be RUNNING and the previous count must be `(tick − 1) × N`. The insert, the new count and, on the last tick, the change to COMPLETED all commit together. Cancellation takes the same lock.
+
+A retry needs a different check. The database may have saved the tick even if Java never received confirmation. I compare the stored keys and values first, including on a completed run. A matching retry keeps the original timestamps and sends nothing again. A mismatch stops the writer.
+
+On a recording failure the writer checks the stored result and marks a still-running trial INTERRUPTED in a separate transaction. If the database is unavailable, the application retries that check while it retains ownership. After a restart it marks abandoned runs interrupted. Starting again creates a fresh run ID.
 
 ## Reads and indexes
 
@@ -99,10 +101,8 @@ The experiment checks patient and tick against an independently generated plan. 
 | Inspect one patient's recent trend | The unique key on run, patient and tick supports a backward scan within one patient. Reverse for display if needed. |
 | Look up a patient | Use the roster primary key. Do not copy patient labels into reading rows. |
 
-The browser normally builds its trend from the whole-run stream. The per-patient index also lets the evaluator inspect a single trace without a second copy of the data. Validate the plans with representative row counts before adding other indexes.
+The browser normally builds its trend from the whole-run stream. The per-patient index also lets the evaluator inspect a single trace without a second copy of the data. I checked both queries at 3,000 and 30,000 rows with [QueryPlans.java](../experiments/QueryPlans.java).
 
 ## Retention
 
-For the local lab, keep terminal runs for seven days by default. A maintenance task deletes expired runs in small batches, cascading from run to roster to readings. Never prune an individual reading from a retained run. Expired or unknown run IDs return HTTP 404. Keep sanitized trial summaries separately. Use Flyway for schema changes and test both an empty database and an upgrade from the previous schema.
-
-Next · [HTTP and WebSocket protocol](protocol.md)
+RPM keeps a run for seven days after it ends. A maintenance task deletes expired runs in small batches, cascading from run to roster to readings. Never prune an individual reading from a retained run. Expired or unknown run IDs return HTTP 404. Keep sanitized trial summaries separately. Use Flyway for schema changes and test both an empty database and an upgrade from the previous schema.

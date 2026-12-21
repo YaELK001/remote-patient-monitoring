@@ -1,8 +1,8 @@
-[RPM](../README.md) / 04
+# How the browser catches up
 
-# HTTP and WebSocket protocol
+I use HTTP to start a simulation and ask for readings that already exist. The WebSocket sends new readings as the server saves them. Sometimes the same reading arrives both ways. The browser needs to recognize the copy without throwing away a different reading that happens to have the same heart rate.
 
-**Local v1** · HTTP controls the simulation and retrieves stored readings. A read-only WebSocket carries the live stream for one run. A viewer can recover committed history while the run is retained. The transport can deliver a reading more than once.
+The examples below follow Patient 03 through a disconnect. The important fields are `runId` and `seq`. Together they identify one reading across both connections.
 
 ## Run lifecycle
 
@@ -52,9 +52,13 @@ Example run during the outage, just after tick 135 commits
 }
 ```
 
-**Page rules** · Supply both `after` (exclusive) and `through` (inclusive). Require `0 ≤ after ≤ through ≤ lastSeq`. The default limit is 100 and the maximum is 500. Return `items`, the unchanged `through`, `nextAfter` and `hasMore`. Each item has the reading shape below. Set `nextAfter` to the last sequence returned or to `after` for an empty range. Continue while `nextAfter < through`. An empty page before the bound is a consistency failure.
+### Page rules
 
-**Errors** · Use HTTP 400 for malformed input or invalid ranges, 401 for a missing session, 403 for denied access or failed CSRF validation, 404 for an unknown or expired run, 409 for a lifecycle conflict, 429 for rate limits and 503 for temporarily unavailable storage. Return a stable error code and a short safe description. After an ambiguous POST result, check the resource before trying again. A repeated start cannot launch a second scheduler.
+Supply both `after` (exclusive) and `through` (inclusive). Require `0 ≤ after ≤ through ≤ lastSeq`. The default limit is 100 and the maximum is 500. Return `items`, the unchanged `through`, `nextAfter` and `hasMore`. Each item has the reading shape below. Set `nextAfter` to the last sequence returned or to `after` for an empty range. Continue while `nextAfter < through`. An empty page before the bound is a consistency failure.
+
+### Errors
+
+Use HTTP 400 for malformed input or invalid ranges, 401 for a missing session, 403 for denied access or failed CSRF validation, 404 for an unknown or expired run, 409 for a lifecycle conflict, 429 for rate limits and 503 for temporarily unavailable storage. Return a stable error code and a short safe description. After an ambiguous POST result, check the resource before trying again. A repeated start cannot launch a second scheduler.
 
 ## Live messages
 
@@ -87,7 +91,9 @@ One **reading** represents one patient at one tick. This example is the first mi
 
 A **status** message carries the same fields as **ready** with `type` set to `status`. Send it after state changes and every five seconds, reading the committed position from storage. This lets a client detect a missing final push even if there is no later reading. Clients send no application messages.
 
-**Final batch ordering** · Route tick publication and status checks through the same serial dispatcher for the run. Enqueue live readings ahead of any status covering that batch, including periodic checks. If publication fails, record the failure, release the dispatcher and let the next check advertise the stored position. A terminal status triggers final reconciliation before the browser closes normally.
+### Final batch ordering
+
+Route tick publication and status checks through the same serial dispatcher for the run. Enqueue live readings ahead of any status covering that batch, including periodic checks. If publication fails, record the failure, release the dispatcher and let the next check advertise the stored position. A terminal status triggers final reconciliation before the browser closes normally.
 
 ## Recovery sequence
 
@@ -116,8 +122,10 @@ sequenceDiagram
 4. On a gap or a status ahead of C, repeat recovery from C through the latest confirmed position. Allow only one recovery loop per viewer. A stale response from a previous connection must never overwrite a new run.
 5. After a disconnect, preserve C, ignore obsolete callbacks and reconnect with exponential delays starting at 0.5 seconds. Apply jitter and cap the total delay between attempts at four seconds. An online event can trigger an earlier retry. With no messages for 12 seconds, treat the connection as lost. On session expiry, stop reconnecting and require sign-in.
 
-**Bounded memory** · Limit each server send queue to 500 messages and each browser's pending map to 2,000 readings. On overflow, close the affected stream, keep C, discard unprocessed messages and reconcile on reconnect. After repeated overflow, show an incomplete view and offer manual retry. A slow viewer must never stall the recorder.
+### Bounded memory
 
-**Regression test** · If the client sets C to 1,351 as soon as the live message arrives, it can silently skip 150 readings. Verify that the rendered series contains Patient 03's sequence 1,203 exactly once.
+Limit each server send queue to 500 messages and each browser's pending map to 2,000 readings. On overflow, close the affected stream, keep C, discard unprocessed messages and reconcile on reconnect. After repeated overflow, show an incomplete view and offer manual retry. A slow viewer must never stall the recorder.
 
-Next · [Security design](security.md)
+### The bug this test catches
+
+If the browser moves its cursor to 1,351 as soon as that reading arrives, it can silently skip 150 readings. In the [recovery test](../experiments/recovery.cjs) I check that the cursor stays at 1,200 while 1,351 waits. Patient 03's reading 1,203 must appear exactly once after replay.

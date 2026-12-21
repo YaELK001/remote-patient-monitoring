@@ -1,16 +1,24 @@
-# RPM verification and learning guide
+# What I tested and what went wrong
 
-This local build uses simulated data only. It has no published Git revision. The application JAR used in the full study has SHA-256 `d5b115c20aaf06dc079deb898a742781035b6efe18e64b8ef4a30ea4a38a4afb`. Tests ran on macOS 27.2, Apple M3, 16 GiB, JDK 21.0.6, Spring Boot 4.2.0, native PostgreSQL 18.7, Node 24.24.0, Playwright 1.62.1 and headless Chrome 148.0.7778.215 on the same host over loopback. No container limits were set. The test driver used a read-only JDBC connection with the lab owner credentials.
+The first time I tried to check reading 1,351, the browser was already at 1,360. I had paused the live readings in the test, but a status message told the browser that more data was available. It requested another page and caught up before the assertion ran.
+
+I changed the test to hold those later status messages too. That let me check the intermediate numbers without slowing down the simulator. I kept this test separate from the timing study because the delays were deliberate.
+
+## Test environment
+
+I ran the study before the first Git commit, so I recorded the build hash.
+
+The application JAR used in the full study has SHA-256 `d5b115c20aaf06dc079deb898a742781035b6efe18e64b8ef4a30ea4a38a4afb`. Tests ran on macOS 27.2, Apple M3, 16 GiB, JDK 21.0.6, Spring Boot 4.2.0, native PostgreSQL 18.7, Node 24.24.0, Playwright 1.62.1 and headless Chrome 148.0.7778.215 on the same host over loopback. No container limits were set. The test driver used a read-only JDBC connection with the lab owner credentials.
 
 ## Findings from the full local study
 
-[All 45 observer results](study.md) cover three repetitions of five cases, excluding warmup. Each trial ran 300 ticks, followed by a 30-second recovery window. All 15 runs had already completed before the cutoff. The independently reread SQL data matched every applied observation in order across all 45 logs.
+[All 45 observer results](study.md) cover three repetitions of five cases, excluding warmup. Each trial ran 300 ticks, followed by a 30-second recovery window. All 15 runs had already completed before the cutoff. I compared each of the 45 logs with a fresh SQL read. The values and their order matched.
 
-- **Storage** · 126,000 planned rows committed. Multiple browsers can receive the same row. Counting each observer separately gives 216,000 planned applications, 215,527 on-time live arrivals and 473 readings received only by replay. All were applied once with no mismatches.
-- **Baseline** · All readings arrived within one second. The median of the three p95 values was 21 ms.
-- **Outage** · For the affected viewer, 94.67–95% arrived on time. Replay restored 160, 160 and 150 readings respectively. The first ready position was applied 33, 29 and 15 ms after connectivity restoration was requested. A reconnect near a tick boundary can miss an additional ten readings. All controls received 100% on time.
-- **Missing final publication** · In every E trial, the browser received 2,999 live readings. The terminal position triggered recovery of the missing final ID.
-- **Load** · Both high-load cases delivered 100 live messages per second across all observers. For one observer with 100 patients, median p95 was 31 ms. With ten observers, the worst individual p95 was 36 ms. Larger database batches had higher mean transaction times, 9.31–10.47 ms compared with 3.70–4.83 ms. These loads did not establish a saturation limit. Queue samples every two seconds can miss short spikes.
+- 126,000 planned rows committed. Multiple browsers can receive the same row. Counting each observer separately gives 216,000 readings to apply across the browsers, 215,527 on-time live arrivals and 473 readings received only by replay. All were applied once with no mismatches.
+- In the baseline, all readings arrived within one second. The median of the three p95 values was 21 ms.
+- For the affected viewer, 94.67–95% arrived on time. Replay restored 160, 160 and 150 readings respectively. The first ready position was applied 33, 29 and 15 ms after connectivity restoration was requested. A reconnect near a tick boundary can miss an additional ten readings. All controls received 100% on time.
+- In every E trial, the browser received 2,999 live readings. The terminal position triggered recovery of the missing final ID.
+- Both high-load cases delivered 100 live messages per second across all observers. For one observer with 100 patients, median p95 was 31 ms. With ten observers, the worst individual p95 was 36 ms. Larger database batches had higher mean transaction times, 9.31–10.47 ms compared with 3.70–4.83 ms. These loads did not establish a saturation limit. Queue samples every two seconds can miss short spikes.
 
 These results describe a single machine with no external network. They provide no estimate of hospital or internet delivery reliability.
 
@@ -52,10 +60,10 @@ Start by reading [RunRecorder.recordTick](../src/main/java/dev/rpm/readings/RunR
 
 Two short pilot passes ran all five cases, with ten ticks per run and three seconds to drain. All 15 observer checks passed on each pass. During the first B trial the interrupted viewer received 50 of 100 readings on time and recovered 50 by replay. Reconnection waited on a retry timer. It took 1,031 ms to apply the first post-reconnect position after restoration. The control received all 100 on time.
 
-The change was to retry immediately on a browser online event while keeping backoff for ordinary failures. In the repeat, 60 of 100 arrived on time, 40 required replay and recovery took 30 ms. The control again received 100 on time. Both trials applied every ID once. The second pilot also moved the restoration timestamp to just before the network command and added the cutoff check. The first pilot used a SQL snapshot after cutoff without an earlier terminal check. These are exploratory observations. Timing relative to a tick, jitter, background activity and different timestamp boundaries limit causal conclusions.
+I changed the viewer to retry immediately on a browser online event while keeping backoff for ordinary failures. In the repeat, 60 of 100 arrived on time, 40 required replay and recovery took 30 ms. The control again received 100 on time. Both trials applied every ID once. The second pilot also moved the restoration timestamp to just before the network command and added the cutoff check. The first pilot used a SQL snapshot after cutoff without an earlier terminal check. These are exploratory observations. Timing relative to a tick, jitter, background activity and different timestamp boundaries limit causal conclusions.
 
 ## Evidence limits
 
-The independent reviewer passed the local application and flagged the initial study cutoff as unverified. After the correction, the reviewer compared the report with all recorded trial summaries and passed the completed local matrix. The revised runner checks for a completed and unchanged prefix on both sides of the cutoff. The controlled recovery check uses a real clock and browser-side gates. It does not force a process crash in the exact interval between commit and publication. A separate unit test simulates publication failure. Lost database connections and uncertain replies were exercised with test doubles. The browser invalidation test signs out the session. A unit test checks idle expiry.
+One issue came up in review. A database query made after the deadline could include a late commit. The revised runner checks for a completed and unchanged prefix on both sides of the cutoff. The controlled recovery check uses a real clock and browser-side gates. It does not force a process crash in the exact interval between commit and publication. A separate unit test simulates publication failure. Lost database connections and uncertain replies were exercised with test doubles. The browser invalidation test signs out the session. A unit test checks idle expiry.
 
-Docker Compose, Testcontainers, GitHub-hosted CI, TLS and separate database roles were not exercised in this environment. The quick start is a loopback lab. Human review of licensing and hosting is still required before publication.
+Docker Compose, Testcontainers, GitHub-hosted CI, TLS and separate database roles were not exercised in this environment. I only tested the app over loopback.

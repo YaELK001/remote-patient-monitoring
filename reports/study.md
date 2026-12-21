@@ -1,8 +1,10 @@
-# Delivery observations
+# What happened when I disconnected one viewer?
 
-See the [verification report](verification.md) for environment and limitations. Observer numbers start at one. B1 is the control and B2 is disconnected. A missing or ambiguous observation counts as unverified.
+The easiest comparison in these tables is **B1 vs B2**. They watched the same ten patients at the same time. B1 stayed connected. B2 went offline for about 15 seconds. Both ended up with 3,000 readings each time, but B2 needed replay for 160 readings in the first two trials and 150 in the third.
 
-**45 of 45 observer checks passed.** C and D are exploratory. Their checks cover integrity and clock flags.
+A is the baseline. C increases the patient count to 100. D has ten viewers, and E drops the final live message. The [experiment notes](../docs/experiment.md) explain the setup. I recorded the [test environment and limitations](verification.md) separately.
+
+All 45 observer checks passed. For C and D I checked data integrity and clock consistency without setting a speed target. Each row below gives the median across three runs, with the lowest and highest results in parentheses.
 
 ## Median and range across repetitions
 
@@ -26,7 +28,7 @@ See the [verification report](verification.md) for environment and limitations. 
 
 ## Counts and latency by observer
 
-Latency is measured in milliseconds. Each live ID contributes its first valid arrival. Copies counts extra arrivals before deduplication. Repeats counts duplicate applications. An unverified cutoff means SQL was observed later.
+I used the first valid live arrival for each reading. The last three numeric columns show latency in milliseconds. A p95 of 20 means 95% of those arrivals took 20 ms or less. “Copies” counts extra arrivals, while “Repeats” counts readings the dashboard applied more than once.
 
 | Trial | Observer | Plan | SQL | Live | On time | Replay only | Received | Applied | Copies | Repeats | Mismatches | p50 | p95 | p99 | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -78,6 +80,8 @@ Latency is measured in milliseconds. Each live ID contributes its first valid ar
 
 ## Outage timeline
 
+Times start at the beginning of each run. The recovery column measures how long B2 took after I requested reconnection to apply everything the server reported in its first ready message.
+
 | Trial | Offline at (ms) | Restore requested at (ms) | Ready prefix applied after restore (ms) | Replay only |
 | --- | --- | --- | --- | --- |
 | 1 | 120006 | 135003 | 33 | 160 |
@@ -86,7 +90,7 @@ Latency is measured in milliseconds. Each live ID contributes its first valid ar
 
 ## Sampled load
 
-Heap and queue are sampled maxima. JSON estimates exclude framing, control messages and history. See [measurement limits](../experiments/README.md).
+The queue column reads zero throughout. I sampled every two seconds, so a queue could have filled and drained between samples. Heap values are the largest samples I observed. JSON estimates exclude framing, control messages and history. See [measurement limits](../experiments/README.md).
 
 | Trial | Case | Live messages/s | Live JSON bytes/s | Heap MiB | Queue | Mean SQL transaction (ms) | Samples | Sample errors |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

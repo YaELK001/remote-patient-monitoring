@@ -1,16 +1,26 @@
-# RPM · Remote Patient Monitoring
+# RPM — Remote Patient Monitoring
 
-What happens to the readings on a patient dashboard when the browser loses its connection for 15 seconds?
+I'm studying Medical Informatics, and I built this project to answer a question I had about live patient dashboards. If the connection drops for 15 seconds and the chart looks complete afterwards, how much did the person watching it actually miss?
 
-RPM generates synthetic heart rate, oxygen saturation and temperature once per second for each simulated patient. PostgreSQL stores a whole tick before Spring Boot broadcasts it. The dashboard can retrieve missing readings while newer ones arrive live.
+I used simulated patients so I could repeat the same experiment and disconnect one browser while another kept receiving data. Each patient gets one reading per second with heart rate, oxygen saturation and temperature. There are no real patient records here, and the values aren't meant for clinical use.
 
-![RPM showing Patient 03 during replay, with 150 unapplied readings and a 15-second gap](docs/assets/rpm-dashboard.png)
+![Patient 03 during recovery. The chart has a 15-second gap and the browser has applied 1,200 of 1,350 readings.](docs/assets/rpm-dashboard.png)
 
-*Actual browser capture during a controlled interruption. [Original dashboard concept](docs/assets/rpm-dashboard-concept.png) supplied by the project owner. Local learning project with synthetic data only. No clinical use.*
+In this screenshot the gap is **15 samples for Patient 03**. The counter says **150** because it includes all ten patients.
+
+## What I found
+
+I expected a 15-second disconnect to cost exactly 150 live readings. In three runs the browser missed **160, 160 and 150**. Reconnecting can take long enough to miss the next batch too.
+
+The browser filled in every gap from PostgreSQL. Looking only at the finished chart, I would have reported 100% recovery and missed the more interesting result. Across the five-minute runs with an outage, only **94.67–95%** of readings reached that browser live within one second. In the baseline runs, all of them did.
+
+I ran the server, database and browsers on one Mac. The [experiment](docs/experiment.md), [results](reports/study.md) and [test notes](reports/verification.md) explain what I measured and where those numbers stop being useful.
 
 ## Run the dashboard
 
-Use a JDK 21, Bash or Zsh, and Docker Compose with an available port 5432. The Maven Wrapper downloads build dependencies. For native PostgreSQL 18, configure [these variables](docs/roadmap.md#database-options) and skip the Compose command.
+You'll need Java 21 and Docker Compose. The commands below work in Bash or Zsh from the project folder. I used [native PostgreSQL 18](docs/roadmap.md#database-options) for my tests. If you use that option, skip the Docker command.
+
+Choose three different passwords. The prompts hide what you type. Keep the database password for the next time you start the same Docker volume.
 
 ```bash
 read_secret() {
@@ -27,69 +37,26 @@ docker compose up -d --wait
 ./mvnw spring-boot:run
 ```
 
-Choose distinct passwords. Keep the database password for the existing volume. Use a dedicated local database. The quick start uses one database owner for Flyway, application access and seven-day cleanup. Run only one RPM server on it.
+Open [RPM](http://127.0.0.1:8080/) and sign in as `operator` with the operator password you just chose. Prepare the default run (10 patients, 300 seconds, seed 42).
 
-1. Go to [127.0.0.1:8080](http://127.0.0.1:8080/) and sign in as **operator**. Prepare the default plan of 10 patients and 300 seconds with seed 42.
-2. Copy the run link into a private window. Sign in there as **viewer**. Choose Patient 03 in both windows and wait for **Ready**.
-3. Start the run as operator. Reload the viewer midway to see saved readings return. The operator keeps recording. At completion each window should show 3,000 applied. Keep the link to reopen a retained run.
-4. Sign out. Stop the JVM with Ctrl+C and run `docker compose down` to stop PostgreSQL while keeping the volume.
+Copy the run link into a private browser window, sign in as `viewer` and select Patient 03 in both windows. Once both show **Ready**, start the run from the operator window. Try reloading the viewer halfway through. The other window keeps updating while the viewer retrieves the earlier readings.
 
-**Troubleshooting** · Use the numeric address above for the WebSocket origin. If port 8080 is busy, export `RPM_PORT=18080` before starting and use that port in the URL. If the run is already open, finish it or cancel it as operator before preparing another. A restart interrupts an active simulation and clears sessions. Sign in again with its link to inspect the saved prefix.
+Both windows should finish with 3,000 readings. Save the link if you want to open the run again. RPM keeps finished runs for seven days.
 
-## Run the first milestone
+Press Ctrl+C to stop the server. If you used Docker, `docker compose down` stops PostgreSQL and keeps the data.
 
-With the web server stopped and database running, use `./mvnw spring-boot:run -Dspring-boot.run.profiles=demo` for the terminal walkthrough.
+### If the page won't open
 
-The demo writes **6 of 6 readings** in three ticks. Patient 02 has sequence numbers **2, 4 and 6**. Each new run has a different ID. Running with the same seed produces the same signal values.
+Keep the terminal running and use `127.0.0.1` in the address. The WebSocket checks the exact origin. If port 8080 is busy, run `export RPM_PORT=18080` before starting Spring Boot and open [port 18080](http://127.0.0.1:18080/). A restart signs everyone out and marks a running simulation as interrupted.
 
-| What to learn | Where to start |
-| --- | --- |
-| Generate a reading reproducibly | [VitalGenerator.java](src/main/java/dev/rpm/simulation/VitalGenerator.java) |
-| Write a complete tick in one transaction | [RunRecorder.java](src/main/java/dev/rpm/readings/RunRecorder.java) |
-| Read the rows and check whether retries or failures change the count | [Milestone 1 walkthrough](docs/roadmap.md#1-record-a-repeatable-run) |
+## How it works
 
-Run `./mvnw test` for the generator tests and `./mvnw verify` for the full suite. By default the integration tests start their own PostgreSQL container through Testcontainers. For native PostgreSQL, see the [database options](docs/roadmap.md#database-options).
+The Java simulator creates a batch of readings every second. Spring Boot saves the batch in one PostgreSQL transaction, then sends the readings over WebSocket. When the browser spots a gap, it fetches the missing range over HTTP. The dashboard uses plain JavaScript and SVG.
 
-## Research question
+The easiest way to follow the code is to [trace six readings](docs/roadmap.md#1-record-a-repeatable-run). For more detail, see the [architecture diagrams](docs/architecture.md), [database schema](docs/data-model.md), [replay example](docs/protocol.md#recovery-sequence), [dashboard states](docs/dashboard.md) and [access rules](docs/security.md).
 
-**Wie zuverlässig lassen sich Vitaldaten in Echtzeit übertragen?**
+## Tests
 
-How reliably can vital signs be delivered in real time?
+`./mvnw test` runs the Java unit tests. Use `./mvnw verify` for the PostgreSQL tests too. By default they start a separate database through Testcontainers, so Docker needs to be running. There's also a [native test setup](docs/roadmap.md#database-options).
 
-Consider ten simulated patients sending one reading each second. A five-minute run should produce **3,000 readings**. A 15-second outage can leave **150 readings** in the database that the browser missed. Even if replay restores all 150, the interruption still matters.
-
-The [experiment](docs/experiment.md) measures three separate outcomes.
-
-| Question | Evidence |
-| --- | --- |
-| Did we record everything we planned? | Compare the expected patient and tick pairs with committed rows. |
-| Did the browser receive it live and on time? | Count valid WebSocket readings received within one second of their scheduled time. |
-| Did the browser eventually catch up? | Compare unique live and replayed readings with committed rows after a fixed recovery window. |
-
-## Local results
-
-Across [15 five-minute trials](reports/study.md), all baseline readings arrived within one second. During a 15-second interruption the affected viewer received **94.67–95%** on time. Replay restored the rest. All 45 browser observations matched the stored runs. See the [environment, methods and limits](reports/verification.md) before interpreting these local results.
-
-## Architecture
-
-One Spring Boot application serves the dashboard, runs the simulator and writes each tick to PostgreSQL before broadcasting it. WebSocket carries the live feed. A paginated HTTP endpoint reads the same stored events during recovery.
-
-**Java 21 · Spring Boot 4 · PostgreSQL 18 · Spring JDBC · WebSocket · HTML, CSS and JavaScript**
-
-## Browser checks and evidence
-
-Run `node --test src/test/js/*.test.mjs` with Node 24. The [browser lab](experiments/README.md) includes a two-session smoke test, controlled replay and a study runner. See [local verification](reports/verification.md) for what was actually tested and the outstanding limits.
-
-## Explore the design
-
-| Document | What it explains |
-| --- | --- |
-| [01 · Dashboard](docs/dashboard.md) | The user journey, visible failure states and demo walkthrough |
-| [02 · Architecture](docs/architecture.md) | Component boundaries, technology decisions and scaling limits |
-| [03 · Data model](docs/data-model.md) | Tables, keys, transaction rules and indexes |
-| [04 · HTTP and WebSocket](docs/protocol.md) | Message examples, ordering and recovery from a disconnect |
-| [05 · Security](docs/security.md) | Trust boundaries, access rules and abuse tests |
-| [06 · Reliability experiment](docs/experiment.md) | Workloads, metrics, targets and how to report a failed run |
-| [07 · Build plan](docs/roadmap.md) | Repository layout, implementation order and acceptance tests |
-
-Start with the [15-second disconnect](docs/dashboard.md#the-demo) and follow one missing reading through the [recovery sequence](docs/protocol.md#recovery-sequence). For the first implementation milestone, see the [build plan](docs/roadmap.md#1-record-a-repeatable-run).
+With Node 24, run `node --test src/test/js/*.test.mjs` for the browser logic and measurement tests. The [Playwright instructions](experiments/README.md) cover the two-window demo and the full study.

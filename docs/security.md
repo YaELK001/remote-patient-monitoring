@@ -1,19 +1,14 @@
-[RPM](../README.md) / 05
+# Who can use RPM?
 
-# Security design
+I wanted to open the dashboard in two windows and disconnect one without accidentally stopping the experiment. That's why the operator and viewer have separate accounts. Both can see all simulated patients. Only the operator can change a run.
 
-The first release is a **local simulation lab**. Its assets are session credentials, the integrity of the generated stream, experiment results and the availability of the host. A browser tab, an authenticated viewer and a slow client can each cause different problems.
+The link identifies a run. Anyone opening it still has to sign in. The browser never gets database credentials, and there's no endpoint for uploading measurements.
 
-Only generated data belongs here. The design provides no import route, clinical workflows, patient-level authorization or medical compliance claims. A real deployment would require a separate risk assessment and design.
+## Where I ran it
 
-## Trust boundaries
+The app listens on loopback. I used HTTP and WebSocket on the same Mac, with the exact origin checked during the WebSocket handshake. The [setup](../README.md#run-the-dashboard) uses one database owner for migrations, recording and cleanup. The study opens a read-only JDBC connection with that account. A separate account with SELECT permission would give the database a way to enforce that restriction too.
 
-| Boundary | Proposed rule | Test to demonstrate it |
-| --- | --- | --- |
-| Browser to application | Bind the development server to loopback. Serve scripts, styles and data from one configured origin. Use HTTPS and WSS with a locally trusted certificate for the secure profile. | Requests from an unlisted origin cannot open a socket, even with a valid cookie. |
-| Browser to simulator | Only the operator can prepare, start or cancel. Only the internal simulator can create samples. | A viewer's start request returns 403. No public endpoint accepts a reading. |
-| Application to database | PostgreSQL listens on a private interface or loopback. The app can read, create runs, update run progress and insert data. Use separate credentials for schema migration, cleanup and read-only evaluation. | The normal application account cannot change the schema, rewrite stored readings or delete a run. |
-| Local metrics to GitHub | Keep raw trial files local. Publish reviewed aggregates, environment metadata and synthetic examples only. | Inspect the generated report, tracked files and logs for credentials, cookies and identifying machine paths. |
+Spring Flyway settings can supply separate migration credentials. The cleanup job accepts `RPM_CLEANUP_DB_USER` and `RPM_CLEANUP_DB_PASSWORD` together. I haven't tested separate roles or configured TLS. This setup is for local experiments with generated values. It has no patient-level permissions.
 
 ## Access matrix
 
@@ -25,19 +20,19 @@ Only generated data belongs here. The design provides no import route, clinical 
 | Prepare, start and cancel | No | No | Yes |
 | Write a reading, access SQL or change a role through the dashboard | No | No | No |
 
-Both roles can read all retained synthetic runs. A run UUID selects data and grants no permissions. The evaluator opens a read-only JDBC connection. The quick start shares one database owner with migrations and cleanup. To separate credentials use Spring Flyway settings, RPM_CLEANUP_DB_USER and RPM_CLEANUP_DB_PASSWORD, and run the evaluator shell with read-only database credentials. Role creation and TLS provisioning are deployment tasks. Default transport is loopback HTTP and WS.
+## What happens when I sign out?
 
-## Session and socket lifecycle
+The login form gets a CSRF token before it submits the password. Once signed in, the browser gets a fresh token for actions such as starting a run or logging out. Spring Security checks the role on the server even if someone bypasses the buttons. The two passwords come from environment variables and must be different. The application stores BCrypt hashes in memory and limits repeated login failures.
 
-1. **Sign in.** Use Spring Security form login with two local accounts configured outside Git. Store adaptive password hashes, rotate session identifiers at login and throttle repeated failures. Refuse to start with missing credentials. Keep sessions in memory for v1. A restart requires a fresh login before recovering a retained run. [Spring password storage](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html)
-2. **Protect the session.** Use host-only, HttpOnly, SameSite=Strict cookies and Secure on HTTPS. Keep CSRF protection for login, logout and every state-changing API request. Obtain a fresh CSRF token after authentication. Send it in a request header for JSON operations. [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [Spring CSRF protection](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
-3. **Authorize the upgrade.** Check the authenticated HTTP principal, permitted role and run before accepting the socket. Match the exact scheme, hostname and port in the configured Origin allowlist. Reject missing or untrusted origins. Never put tokens in URLs. [Spring WebSocket authentication](https://docs.spring.io/spring-security/reference/servlet/integrations/websocket.html)
-4. **Control the open connection.** This is a raw, server-to-client WebSocket. Reject client application messages. Allow protocol control frames. Associate sockets with sessions, invalidate them on logout and check expiry before sending more data. Test that an expired viewer cannot continue receiving a feed or replay. [OWASP WebSocket guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html)
-5. **Close cleanly.** Clear visible samples and in-memory caches on logout or session invalidation. Do not persist stream data or credentials in browser storage. Use no-store responses for authenticated data. A reconnect always passes through the same checks.
+The session cookie is HttpOnly and SameSite=Strict. A WebSocket connection also needs a valid session, a retained run and an allowed origin. The client can listen but can't submit readings. On logout the server closes sockets for that session. Restarting the server means signing in again.
+
+I tested logout while the browser was waiting for a replay page. The viewer returned to sign-in and the old readings disappeared. The [browser checks](../experiments/README.md) include this case.
+
+I used the Spring guides on [password storage](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html) and [WebSocket authentication](https://docs.spring.io/spring-security/reference/servlet/integrations/websocket.html), along with OWASP's [CSRF](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) and [WebSocket](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html) notes.
 
 ## Abuse and failure tests
 
-These are starting limits for a small lab. Adjust them only after recording the workload that required a change.
+I kept the limits small enough to test on a laptop. The table lists what to check if those limits change.
 
 | Risk | Control and expected behavior |
 | --- | --- |
@@ -49,5 +44,3 @@ These are starting limits for a small lab. Adjust them only after recording the 
 | Secret leakage | Keep credentials, private keys, local overrides and database volumes outside Git. Log counts, timings, state changes and rejection categories. Exclude session IDs, tokens, full payloads and connection strings. |
 
 Before any network exposure, re-evaluate identity, permissions, TLS termination, storage protection, incident response and data retention. The local demo is the only deployment in scope.
-
-Next · [Reliability experiment](experiment.md)
